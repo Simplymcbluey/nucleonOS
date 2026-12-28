@@ -6,7 +6,7 @@
 #define VGA_HEADER_ROWS 7
 #define VGA_LOG_ROWS (VGA_ROWS - VGA_HEADER_ROWS)
 
-#define LOG_LINES 8192
+#define LOG_LINES 256 // 40 KiB of scrollback storage
 
 struct VgaCell
 {
@@ -30,6 +30,9 @@ static uint32_t cursorY = 0;
 static uint32_t totalLines = 1;
 
 static uint32_t viewOffset = 0;
+
+// BSS is cleared by the kernel entry point before this driver is used.
+static uint8_t vgaInitialized = 0;
 
 static const char* header[] =
 {
@@ -127,6 +130,25 @@ static void vgaClearLine(
 	}
 }
 
+static void vgaEnsureInitialized()
+{
+	if(vgaInitialized != 0){
+		return;
+	}
+
+	cursorX = 0;
+	cursorY = 0;
+	totalLines = 1;
+	viewOffset = 0;
+
+	// BSS starts as zero, not as printable spaces. Clear the first
+	// logical line before the first render; later lines are cleared
+	// when vgaNewLine() advances into them.
+	vgaClearLine(0);
+
+	vgaInitialized = 1;
+}
+
 static void vgaFollowBottom()
 {
 	if(totalLines > VGA_LOG_ROWS){
@@ -142,6 +164,7 @@ static void vgaFollowBottom()
 
 void vgaRender()
 {
+	vgaEnsureInitialized();
 	vgaDrawHeader();
 
 	for(uint32_t row = 0;
@@ -192,6 +215,8 @@ void vgaScrollView(
 	int8_t direction
 )
 {
+	vgaEnsureInitialized();
+
 	uint32_t minOffset =
 		(totalLines > LOG_LINES)
 			? totalLines - LOG_LINES
@@ -238,6 +263,8 @@ void vga(
 	uint8_t newline
 )
 {
+	vgaEnsureInitialized();
+
 	for(uint32_t i = 0;
 	    text[i] != '\0';
 	    i++){
